@@ -1,0 +1,12 @@
+[
+  {
+    "id": "review-101",
+    "camera": "camera_a",
+    "label": "review",
+    "data": {
+      "summary": "night check litter_waste_status_full",
+      "identities": ["Entity_Alpha"]
+    },
+    "start_time": 1709380100.0
+  }
+]

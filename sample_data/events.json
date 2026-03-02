@@ -1,0 +1,38 @@
+[
+  {
+    "id": "event-001",
+    "camera": "camera_a",
+    "label": "object",
+    "sub_label": "identity=entity_alpha litter_waste_status=dirty",
+    "zones": ["zone_a"],
+    "start_time": 1709380001.2,
+    "has_snapshot": true,
+    "has_clip": false
+  },
+  {
+    "id": "event-002",
+    "camera": "camera_b",
+    "label": "object",
+    "sub_label": "identity=entity_beta near sensor",
+    "zones": ["zone_b"],
+    "start_time": 1709380050.8,
+    "has_snapshot": true,
+    "has_clip": true,
+    "attributes": {
+      "litter_waste_status": "clean"
+    }
+  },
+  {
+    "id": "event-002",
+    "camera": "camera_b",
+    "label": "object",
+    "sub_label": "identity=entity_beta near sensor",
+    "zones": ["zone_b"],
+    "start_time": 1709380050.8,
+    "has_snapshot": true,
+    "has_clip": true,
+    "attributes": {
+      "litter_waste_status": "clean"
+    }
+  }
+]

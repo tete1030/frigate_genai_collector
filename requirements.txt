@@ -1,0 +1,3 @@
+# No mandatory third-party dependencies for core API polling path.
+# Optional MQTT support:
+# paho-mqtt>=1.6
