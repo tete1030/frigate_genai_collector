@@ -68,6 +68,7 @@ docker run --rm \
 After logs confirm polling + ingestion in Phase A:
 
 - Set `DRY_RUN=false`
+- Recommended: set `RECONCILE_WINDOW_SEC=3600` to catch late-arriving GenAI description/metadata updates
 - Configure:
   - `LOKI_URL` (e.g. `http://192.168.2.3:3100/loki/api/v1/push`)
   - `INFLUX_URL` (e.g. `http://192.168.2.3:8086/api/v2/write?org=main&bucket=frigate&precision=ns`)
@@ -83,6 +84,7 @@ After logs confirm polling + ingestion in Phase A:
 - `POLL_INTERVAL_SEC` (default `30`)
 - `LOOKBACK_SEC` (default `600`)
 - `API_LIMIT` (default `200`)
+- `RECONCILE_WINDOW_SEC` (default `0`; set e.g. `3600` to re-scan last hour and catch late GenAI updates)
 - `SQLITE_PATH` (default `./state/collector_state.db`)
 
 ### Output sinks

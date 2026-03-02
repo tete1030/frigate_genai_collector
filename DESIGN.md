@@ -46,6 +46,8 @@ This collector is intentionally built for **safe local development**:
 - Polls:
   - `GET /api/events?after=<ts>&limit=<n>`
   - `GET /api/review?after=<ts>&limit=<n>` (fallback to `/api/reviews`)
+- Optional reconciliation scan (`RECONCILE_WINDOW_SEC`) re-queries a recent sliding window
+  (for example, last 1 hour) to capture late GenAI updates on already-seen IDs.
 - Checkpoints (`api_events_after`, `api_reviews_after`) are stored in SQLite.
 - Initial start uses `now - LOOKBACK_SEC`.
 - After each cycle checkpoint advances to `(max_seen_ts - overlap)`.

@@ -143,7 +143,7 @@ class LocalValidationTests(unittest.TestCase):
             self.assertEqual(len(self.server.loki_posts), 3)
             self.assertEqual(len(self.server.influx_posts), 3)
 
-    def test_update_on_same_raw_id_is_emitted(self) -> None:
+    def test_reconcile_window_captures_late_update_for_old_event(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             db_path = pathlib.Path(td) / "collector.db"
             out_path = pathlib.Path(td) / "collector.jsonl"
@@ -156,6 +156,7 @@ class LocalValidationTests(unittest.TestCase):
                 lookback_sec=10_000_000_000,
                 api_limit=100,
                 checkpoint_overlap_sec=2,
+                reconcile_window_sec=10_000_000_000,
                 enable_mqtt=False,
                 sqlite_path=str(db_path),
                 output_stdout=False,
@@ -167,24 +168,24 @@ class LocalValidationTests(unittest.TestCase):
             c = collector.Collector(cfg)
             first = c.poll_api_once()
 
-            # mutate existing id with updated payload (zone + description)
+            # mutate an older event id that would normally fall behind checkpoint
             for item in self.server.events:  # type: ignore[attr-defined]
-                if item.get("id") == "event-002":
-                    item["zones"] = ["zone_b", "zone_c"]
-                    item.setdefault("data", {})["description"] = "entity_beta moved to zone_c"
+                if item.get("id") == "event-001":
+                    item["zones"] = ["zone_a", "zone_c"]
+                    item.setdefault("data", {})["description"] = "entity_alpha updated in zone_c"
 
             second = c.poll_api_once()
             c.close()
 
             self.assertGreaterEqual(first["processed"], 3)
-            # should emit at least one updated record for the same raw id
+            # reconcile window should emit update for the same raw id
             self.assertGreaterEqual(second["processed"], 1)
 
             rows = [json.loads(x) for x in out_path.read_text(encoding="utf-8").splitlines() if x.strip()]
-            event2_rows = [r for r in rows if r.get("raw_id") == "event-002"]
-            self.assertGreaterEqual(len(event2_rows), 2)
-            self.assertTrue(any("zone_c" in (r.get("zones") or []) for r in event2_rows))
-            self.assertTrue(any((r.get("description") or "").find("zone_c") >= 0 for r in event2_rows))
+            event1_rows = [r for r in rows if r.get("raw_id") == "event-001"]
+            self.assertGreaterEqual(len(event1_rows), 2)
+            self.assertTrue(any("zone_c" in (r.get("zones") or []) for r in event1_rows))
+            self.assertTrue(any((r.get("description") or "").find("zone_c") >= 0 for r in event1_rows))
 
     def test_dry_run_does_not_post_to_remote_sinks(self) -> None:
         with tempfile.TemporaryDirectory() as td:

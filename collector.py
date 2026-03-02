@@ -219,6 +219,7 @@ class Config:
     lookback_sec: float = float(os.getenv("LOOKBACK_SEC", "600"))
     api_limit: int = int(os.getenv("API_LIMIT", "200"))
     checkpoint_overlap_sec: float = float(os.getenv("CHECKPOINT_OVERLAP_SEC", "2"))
+    reconcile_window_sec: float = float(os.getenv("RECONCILE_WINDOW_SEC", "0"))
 
     enable_mqtt: bool = _env_bool("ENABLE_MQTT", False)
     mqtt_host: str | None = os.getenv("MQTT_HOST")
@@ -255,6 +256,8 @@ class Config:
             cfg.lookback_sec = args.lookback_sec
         if args.api_limit is not None:
             cfg.api_limit = args.api_limit
+        if args.reconcile_window_sec is not None:
+            cfg.reconcile_window_sec = args.reconcile_window_sec
         if args.sqlite_path:
             cfg.sqlite_path = args.sqlite_path
         if args.output_file_path is not None:
@@ -629,13 +632,27 @@ class Collector:
         if not reviews:
             reviews = self._fetch_api_items("/api/reviews", reviews_after)
 
+        # Optional reconciliation window to catch late GenAI updates for existing IDs.
+        # This intentionally re-queries recent history; dedup by payload hash prevents duplicates.
+        reconcile_events: list[dict[str, Any]] = []
+        reconcile_reviews: list[dict[str, Any]] = []
+        if self.cfg.reconcile_window_sec > 0:
+            reconcile_after = now_ts - self.cfg.reconcile_window_sec
+            reconcile_events = self._fetch_api_items("/api/events", reconcile_after)
+            reconcile_reviews = self._fetch_api_items("/api/review", reconcile_after)
+            if not reconcile_reviews:
+                reconcile_reviews = self._fetch_api_items("/api/reviews", reconcile_after)
+
         max_event_ts = events_after
         max_review_ts = reviews_after
 
-        events.sort(key=lambda x: self._guess_event_time(x) or 0.0)
-        reviews.sort(key=lambda x: self._guess_event_time(x) or 0.0)
+        process_events = events + reconcile_events
+        process_reviews = reviews + reconcile_reviews
 
-        p, d = self._process_payload(source="frigate_event", ingest_path="api.events", raw=events)
+        process_events.sort(key=lambda x: self._guess_event_time(x) or 0.0)
+        process_reviews.sort(key=lambda x: self._guess_event_time(x) or 0.0)
+
+        p, d = self._process_payload(source="frigate_event", ingest_path="api.events", raw=process_events)
         total_processed += p
         total_deduped += d
         for item in events:
@@ -643,7 +660,7 @@ class Collector:
             if t is not None:
                 max_event_ts = max(max_event_ts, t)
 
-        p, d = self._process_payload(source="frigate_review", ingest_path="api.review", raw=reviews)
+        p, d = self._process_payload(source="frigate_review", ingest_path="api.review", raw=process_reviews)
         total_processed += p
         total_deduped += d
         for item in reviews:
@@ -659,6 +676,8 @@ class Collector:
             "deduped": total_deduped,
             "fetched_events": len(events),
             "fetched_reviews": len(reviews),
+            "reconcile_fetched_events": len(reconcile_events),
+            "reconcile_fetched_reviews": len(reconcile_reviews),
             "events_after": events_after,
             "reviews_after": reviews_after,
         }
@@ -733,6 +752,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--poll-interval-sec", type=float, default=None)
     p.add_argument("--lookback-sec", type=float, default=None)
     p.add_argument("--api-limit", type=int, default=None)
+    p.add_argument("--reconcile-window-sec", type=float, default=None)
 
     p.add_argument("--sqlite-path", default=None)
     p.add_argument("--output-file-path", default=None)
