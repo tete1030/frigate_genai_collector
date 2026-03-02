@@ -5,7 +5,13 @@
     "label": "review",
     "data": {
       "summary": "night check litter_waste_status_full",
-      "identities": ["Entity_Alpha"]
+      "identities": ["Entity_Alpha"],
+      "metadata": {
+        "title": "Night review",
+        "shortSummary": "Entity_Alpha was active near zone_a.",
+        "confidence": 0.88,
+        "potential_threat_level": 0
+      }
     },
     "start_time": 1709380100.0
   }

@@ -133,13 +133,58 @@ class LocalValidationTests(unittest.TestCase):
             by_id = {x["raw_id"]: x for x in lines}
             self.assertEqual(by_id["event-001"]["litter_waste_status"], "dirty")
             self.assertEqual(by_id["event-001"]["cat_identity"], "entity_alpha")
+            self.assertIn("litter_waste_status=dirty", by_id["event-001"]["description"])
             self.assertEqual(by_id["event-002"]["litter_waste_status"], "clean")
             self.assertEqual(by_id["event-002"]["cat_identity"], "entity_beta")
             self.assertEqual(by_id["review-101"]["litter_waste_status"], "full")
             self.assertEqual(by_id["review-101"]["cat_identity"], "Entity_Alpha")
+            self.assertEqual(by_id["review-101"]["metadata"]["title"], "Night review")
 
             self.assertEqual(len(self.server.loki_posts), 3)
             self.assertEqual(len(self.server.influx_posts), 3)
+
+    def test_update_on_same_raw_id_is_emitted(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            db_path = pathlib.Path(td) / "collector.db"
+            out_path = pathlib.Path(td) / "collector.jsonl"
+
+            cfg = collector.Config(
+                frigate_url=self.base_url,
+                dry_run=False,
+                enable_api_poll=True,
+                poll_interval_sec=1,
+                lookback_sec=10_000_000_000,
+                api_limit=100,
+                checkpoint_overlap_sec=2,
+                enable_mqtt=False,
+                sqlite_path=str(db_path),
+                output_stdout=False,
+                output_file_path=str(out_path),
+                loki_url=f"{self.base_url}/loki/api/v1/push",
+                influx_url=f"{self.base_url}/api/v2/write?org=local&bucket=collector&precision=ns",
+            )
+
+            c = collector.Collector(cfg)
+            first = c.poll_api_once()
+
+            # mutate existing id with updated payload (zone + description)
+            for item in self.server.events:  # type: ignore[attr-defined]
+                if item.get("id") == "event-002":
+                    item["zones"] = ["zone_b", "zone_c"]
+                    item.setdefault("data", {})["description"] = "entity_beta moved to zone_c"
+
+            second = c.poll_api_once()
+            c.close()
+
+            self.assertGreaterEqual(first["processed"], 3)
+            # should emit at least one updated record for the same raw id
+            self.assertGreaterEqual(second["processed"], 1)
+
+            rows = [json.loads(x) for x in out_path.read_text(encoding="utf-8").splitlines() if x.strip()]
+            event2_rows = [r for r in rows if r.get("raw_id") == "event-002"]
+            self.assertGreaterEqual(len(event2_rows), 2)
+            self.assertTrue(any("zone_c" in (r.get("zones") or []) for r in event2_rows))
+            self.assertTrue(any((r.get("description") or "").find("zone_c") >= 0 for r in event2_rows))
 
     def test_dry_run_does_not_post_to_remote_sinks(self) -> None:
         with tempfile.TemporaryDirectory() as td:

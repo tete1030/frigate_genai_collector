@@ -7,6 +7,8 @@ A local-first Python collector for Frigate events/reviews with SQLite dedup + ch
 - Polls Frigate API (`/api/events`, `/api/review`)
 - Optional MQTT ingest if `paho-mqtt` is installed
 - Normalizes records and enriches with generic identity extraction and `litter_waste_status`
+- Carries GenAI fields explicitly (`data.description`, `data.metadata`) for downstream analysis
+- Dedups by `(source, raw_id, payload_hash)` so same ID updates are not dropped
 - Writes to sinks:
   - stdout JSON
   - file JSONL

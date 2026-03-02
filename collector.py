@@ -83,6 +83,11 @@ def _collect_strings(obj: Any, out: list[str], depth: int = 0, max_items: int = 
                 break
 
 
+def _stable_payload_hash(payload: Any) -> str:
+    stable = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(stable.encode("utf-8")).hexdigest()
+
+
 def extract_litter_waste_status(payload: Any) -> str | None:
     """Extract litter_waste_status token from Frigate payload.
 
@@ -397,21 +402,27 @@ class Collector:
 
     def _dedup_key(self, source: str, raw: dict[str, Any]) -> str:
         raw_id = self._extract_raw_id(raw)
+        digest = _stable_payload_hash(raw)
         if raw_id:
-            return f"{source}:{raw_id}"
-        stable = json.dumps(raw, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-        digest = hashlib.sha256(stable.encode("utf-8")).hexdigest()
+            # include content hash so same id with updated payload is emitted again
+            return f"{source}:{raw_id}:{digest[:16]}"
         return f"{source}:sha256:{digest}"
 
     def _normalize_record(self, source: str, ingest_path: str, raw: dict[str, Any]) -> dict[str, Any]:
         event_time = self._guess_event_time(raw)
+        data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
         cat_identities = extract_cat_identities(raw)
         litter_status = extract_litter_waste_status(raw)
 
         camera = raw.get("camera")
         label = raw.get("label")
         sub_label = raw.get("sub_label")
-        zones = raw.get("zones") if isinstance(raw.get("zones"), list) else []
+        zones_raw = raw.get("zones") if isinstance(raw.get("zones"), list) else None
+        zones_data = data.get("zones") if isinstance(data.get("zones"), list) else None
+        zones = zones_raw if zones_raw is not None else (zones_data or [])
+
+        description = data.get("description") if isinstance(data.get("description"), str) else None
+        metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else None
 
         return {
             "id": self._dedup_key(source, raw),
@@ -430,6 +441,10 @@ class Collector:
             "litter_waste_status": litter_status,
             "has_clip": bool(raw.get("has_clip")) if "has_clip" in raw else None,
             "has_snapshot": bool(raw.get("has_snapshot")) if "has_snapshot" in raw else None,
+            # carry GenAI-rich fields explicitly for downstream sinks/search
+            "description": description,
+            "metadata": metadata,
+            "raw_data": data if data else None,
         }
 
     def _emit_stdout_file(self, record: dict[str, Any]) -> None:
@@ -497,6 +512,33 @@ class Collector:
         fields = ["count=1i"]
         if record.get("sub_label"):
             fields.append(f"sub_label=\"{_escape_influx_string(str(record['sub_label']))}\"")
+
+        description = record.get("description")
+        metadata = record.get("metadata") if isinstance(record.get("metadata"), dict) else None
+
+        if isinstance(description, str) and description:
+            fields.append("has_genai_description=1i")
+            fields.append(f"genai_description_len={len(description)}i")
+        else:
+            fields.append("has_genai_description=0i")
+
+        if metadata:
+            fields.append("has_genai_metadata=1i")
+            title = metadata.get("title")
+            short_summary = metadata.get("shortSummary")
+            confidence = metadata.get("confidence")
+            threat_level = metadata.get("potential_threat_level")
+            if isinstance(title, str) and title:
+                fields.append(f"review_title=\"{_escape_influx_string(title[:300])}\"")
+            if isinstance(short_summary, str) and short_summary:
+                fields.append(f"review_short_summary=\"{_escape_influx_string(short_summary[:500])}\"")
+            if isinstance(confidence, (int, float)):
+                fields.append(f"review_confidence={float(confidence)}")
+            if isinstance(threat_level, (int, float)):
+                fields.append(f"review_threat_level={int(threat_level)}i")
+        else:
+            fields.append("has_genai_metadata=0i")
+
         line = f"frigate_genai,{tag_str} {','.join(fields)} {ts_ns}"
         body = line.encode("utf-8")
 

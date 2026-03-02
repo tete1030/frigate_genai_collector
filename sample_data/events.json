@@ -7,7 +7,10 @@
     "zones": ["zone_a"],
     "start_time": 1709380001.2,
     "has_snapshot": true,
-    "has_clip": false
+    "has_clip": false,
+    "data": {
+      "description": "entity_alpha used litter area [litter_waste_status=dirty]"
+    }
   },
   {
     "id": "event-002",

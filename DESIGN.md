@@ -66,7 +66,7 @@ This collector is intentionally built for **safe local development**:
 ### Tables
 
 1. `processed`
-   - `dedup_key` (PK): stable key from `{source}:{id}` or hash of payload
+   - `dedup_key` (PK): stable key from `{source}:{raw_id}:{payload_hash}` (or hash-only fallback)
    - `source`, `raw_id`, `event_time`, `seen_at`
 
 2. `checkpoints`
@@ -89,6 +89,9 @@ Collector extracts:
   - direct key `litter_waste_status`
   - token patterns `litter_waste_status=dirty`
   - compact token `litter_waste_status_dirty`
+- explicit GenAI fields for downstream sinks:
+  - `description` from `data.description`
+  - `metadata` from `data.metadata`
 
 ## 6) Sink behavior and dry-run safety
 
